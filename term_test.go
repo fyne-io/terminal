@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +111,42 @@ func TestTerminal_Resize_KeepsCursorLine(t *testing.T) {
 			assert.Equal(t, "L10X", lines[len(lines)-1])
 		})
 	}
+}
+
+func TestTerminal_RunWithConnection_WaitsForRefresh(t *testing.T) {
+	term := New()
+	term.Resize(fyne.NewSize(100, 100))
+
+	app := fyne.CurrentApp()
+	driver := &queueDriver{Driver: app.Driver()}
+	fyne.SetCurrentApp(&queueApp{App: app, driver: driver})
+	defer fyne.SetCurrentApp(app)
+
+	_ = term.RunWithConnection(NopCloser(io.Discard), strings.NewReader("hello"))
+	assert.Empty(t, driver.queue)
+}
+
+type queueDriver struct {
+	fyne.Driver
+	queue []func()
+}
+
+func (d *queueDriver) DoFromGoroutine(f func(), wait bool) {
+	d.queue = append(d.queue, f)
+	for wait && len(d.queue) > 0 {
+		next := d.queue[0]
+		d.queue = d.queue[1:]
+		next()
+	}
+}
+
+type queueApp struct {
+	fyne.App
+	driver fyne.Driver
+}
+
+func (a *queueApp) Driver() fyne.Driver {
+	return a.driver
 }
 
 func TestTerminal_AddListener(t *testing.T) {
