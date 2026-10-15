@@ -186,12 +186,46 @@ func TestScrollBack_MaxLimit(t *testing.T) {
 	assert.LessOrEqual(t, len(term.content.Rows), maxRows)
 }
 
+func TestScrollBack_EditScreen(t *testing.T) {
+	for name, tt := range map[string]struct{ in, out string }{
+		"erase chars":  {"\x1b[1;1H\x1b[2X", "  \nL7\nL8\nL9\nL10"},
+		"delete lines": {"\x1b[2;1H\x1b[M", "L6\nL8\nL9\nL10\n"},
+		"scroll down":  {"\x1b[T", "\nL6\nL7\nL8\nL9"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			term := newScrollbackTerm()
+
+			term.handleOutput([]byte(tt.in))
+			assert.Equal(t, tt.out, term.Text())
+		})
+	}
+}
+
 func rowText(row widget.TextGridRow) []rune {
 	result := make([]rune, len(row.Cells))
 	for i, c := range row.Cells {
 		result[i] = c.Rune
 	}
 	return result
+}
+
+func newScrollbackTerm() *Terminal {
+	term := New()
+	term.config.Columns = 10
+	term.config.Rows = 5
+	term.scrollBottom = int(term.config.Rows) - 1
+	term.Refresh()
+
+	term.handleOutput([]byte(numberedLines(10)))
+	return term
+}
+
+func numberedLines(n int) string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = "L" + strconv.Itoa(i+1)
+	}
+	return strings.Join(lines, "\r\n")
 }
 
 func TestInsertDeleteChars(t *testing.T) {
