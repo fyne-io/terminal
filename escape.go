@@ -71,7 +71,7 @@ func (t *Terminal) enterAltBuffer() {
 		copy(cells, row.Cells)
 		t.altSavedGrid[i] = widget.TextGridRow{Cells: cells}
 	}
-	t.altSavedRow = t.cursorRow
+	t.altSavedRow = t.rowOffset() + t.cursorRow
 	t.altSavedCol = t.cursorCol
 	t.altBufferActive = true
 	t.clearScreen()
@@ -88,7 +88,7 @@ func (t *Terminal) exitAltBuffer() {
 		t.content.Rows = t.altSavedGrid
 		t.altSavedGrid = nil
 	}
-	t.cursorRow = t.altSavedRow
+	t.cursorRow = max(min(t.altSavedRow-t.rowOffset(), int(t.config.Rows)-1), 0)
 	t.cursorCol = t.altSavedCol
 }
 
