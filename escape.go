@@ -716,6 +716,7 @@ func escapeScrollUp(t *Terminal, msg string) {
 	// Move cursor to the new position
 	t.moveCursor(newCursorRow, t.cursorCol)
 
+	t.fillScreen()
 	off := t.rowOffset()
 	// the alternate screen keeps no history, so it always scrolls in place
 	fullScreen := !t.altBufferActive && t.scrollTop == 0 && t.scrollBottom >= int(t.config.Rows)-1

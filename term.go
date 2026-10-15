@@ -639,6 +639,12 @@ func (t *Terminal) rowOffset() int {
 	return off
 }
 
+func (t *Terminal) fillScreen() {
+	for len(t.content.Rows) < int(t.config.Rows) {
+		t.content.Rows = append(t.content.Rows, widget.TextGridRow{})
+	}
+}
+
 // trimScrollback removes excess scrollback rows beyond the configured maximum.
 func (t *Terminal) trimScrollback() {
 	excess := len(t.content.Rows) - int(t.config.Rows) - t.scrollbackMax
