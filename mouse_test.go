@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/test"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -14,6 +15,23 @@ func TestEncodeMouse(t *testing.T) {
 	assert.Equal(t, "\x1b[M !!", string(term.encodeMouse(1, false, 0, fyne.NewPos(4, 4))))
 	assert.Equal(t, "\x1b[M!$#", string(term.encodeMouse(2, false, 0, fyne.NewPos(30, 36))))
 	assert.Equal(t, "\x1b[M#!!", string(term.encodeMouse(1, true, 0, fyne.NewPos(4, 4))))
+}
+
+func TestEncodeMouse_ScrollBack(t *testing.T) {
+	term := New()
+	w := test.NewTempWindow(t, term)
+	w.SetPadded(false)
+	cell := term.guessCellSize()
+	w.Resize(fyne.NewSize(10*cell.Width, 5.5*cell.Height))
+	term.handleOutput([]byte(numberedLines(10)))
+	term.content.Refresh()
+	term.content.ScrollToBottom()
+
+	screenTop := float32(term.rowOffset())*cell.Height - term.content.ScrollOffset().Y
+	assert.Equal(t, "\x1b[M !!", string(term.encodeMouse(1, false, 0, fyne.NewPos(1, screenTop+cell.Height*0.75))))
+
+	term.content.ScrollToTop()
+	assert.Equal(t, "\x1b[M !!", string(term.encodeMouse(1, false, 0, fyne.NewPos(1, 1))))
 }
 
 func TestEncodeMouse_Mods(t *testing.T) {
