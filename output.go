@@ -84,8 +84,12 @@ var decSpecialGraphics = map[rune]rune{
 	'~': '·', // centered dot
 }
 
+// maxCodeLen bounds the escape sequence or string being parsed; a longer one is dropped.
+const maxCodeLen = 1 << 20
+
 type parseState struct {
-	code          string
+	code          []byte
+	codeTooLong   bool
 	esc           int
 	escNext       bool // true when ESC was just seen; next char goes to parseEscState
 	osc, apc, dcs bool
@@ -94,9 +98,11 @@ type parseState struct {
 }
 
 func (t *Terminal) handleOutput(buf []byte) []byte {
-	if t.hasSelectedText() {
-		t.clearSelectedText()
-	}
+	fyne.Do(func() {
+		if t.hasSelectedText() {
+			t.clearSelectedText()
+		}
+	})
 	if t.state == nil {
 		t.state = &parseState{
 			esc: noEscape,
@@ -152,7 +158,10 @@ func (t *Terminal) handleOutput(buf []byte) []byte {
 			t.parseOSC(r)
 			continue
 		} else if t.state.vt100 != 0 {
-			t.handleVT100(string([]rune{t.state.vt100, r}))
+			code := string([]rune{t.state.vt100, r})
+			fyne.Do(func() {
+				t.handleVT100(code)
+			})
 			t.state.vt100 = 0
 			continue
 		} else if t.state.esc != noEscape {
@@ -168,22 +177,21 @@ func (t *Terminal) handleOutput(buf []byte) []byte {
 				out(t)
 			})
 		} else {
-			// check to see which charset to use
-			if t.useG1CharSet {
-				chr := charSetMap[t.g1Charset](r)
-				fyne.Do(func() {
-					t.handleOutputChar(chr)
-				})
-			} else {
-				chr := charSetMap[t.g0Charset](r)
-				fyne.Do(func() {
-					t.handleOutputChar(chr)
-				})
-			}
+			chr := r
+			fyne.Do(func() {
+				t.handleOutputChar(t.mapCharset(chr))
+			})
 		}
 	}
 
 	return buf
+}
+
+func (t *Terminal) mapCharset(r rune) rune {
+	if t.useG1CharSet {
+		return charSetMap[t.g1Charset](r)
+	}
+	return charSetMap[t.g0Charset](r)
 }
 
 func (t *Terminal) parseEscState(r rune) (shouldContinue bool) {
@@ -191,22 +199,22 @@ func (t *Terminal) parseEscState(r rune) (shouldContinue bool) {
 	case '[':
 		return true
 	case '\\': // ST - string terminator for OSC, APC and DCS
-		code := t.state.code
-		switch {
-		case t.state.osc:
-			fyne.Do(func() {
-				t.handleOSCTerm(code, oscTerminatorST)
-			})
-		case t.state.apc:
-			fyne.Do(func() {
-				t.handleAPC(code)
-			})
-		case t.state.dcs:
-			fyne.Do(func() {
-				t.handleDCS(code)
-			})
+		if code, ok := t.state.takeCode(); ok {
+			switch {
+			case t.state.osc:
+				fyne.Do(func() {
+					t.handleOSCTerm(code, oscTerminatorST)
+				})
+			case t.state.apc:
+				fyne.Do(func() {
+					t.handleAPC(code)
+				})
+			case t.state.dcs:
+				fyne.Do(func() {
+					t.handleDCS(code)
+				})
+			}
 		}
-		t.state.code = ""
 		t.state.osc = false
 		t.state.apc = false
 		t.state.dcs = false
@@ -215,15 +223,16 @@ func (t *Terminal) parseEscState(r rune) (shouldContinue bool) {
 	case '(', ')':
 		t.state.vt100 = r
 	case '7':
-		t.savedRow = t.cursorRow
-		t.savedCol = t.cursorCol
+		fyne.Do(func() {
+			t.savedRow = t.cursorRow
+			t.savedCol = t.cursorCol
+		})
 	case '8':
-		t.cursorRow = t.savedRow
-		t.cursorCol = t.savedCol
+		fyne.Do(func() { t.moveCursor(t.savedRow, t.savedCol) })
 	case 'D':
-		t.scrollDown()
+		fyne.Do(t.scrollDown)
 	case 'M':
-		t.scrollUp()
+		fyne.Do(t.scrollUp)
 	case 'P':
 		t.state.dcs = true
 	case '_':
@@ -234,17 +243,43 @@ func (t *Terminal) parseEscState(r rune) (shouldContinue bool) {
 }
 
 func (t *Terminal) parseEscape(r rune) {
-	t.state.code += string(r)
+	t.state.addCode(r)
 	// ECMA-48 CSI: parameter bytes 0x30-0x3F and intermediate bytes 0x20-0x2F
 	// are collected, anything else (normally a final byte 0x40-0x7E) dispatches.
 	if r < 0x20 || r > 0x3f {
-		code := t.state.code
-		fyne.Do(func() {
-			t.handleEscape(code)
-		})
-		t.state.code = ""
+		code, ok := t.state.takeCode()
+		switch {
+		case !ok:
+		case r == 'i':
+			// Media copy decides how the output after it is parsed, so it is handled here,
+			// before the next character.
+			escapePrinterMode(t, trimLeftZeros(code[:len(code)-1]))
+		default:
+			fyne.Do(func() {
+				t.handleEscape(code)
+			})
+		}
 		t.state.esc = noEscape
 	}
+}
+
+func (s *parseState) addCode(r rune) {
+	if len(s.code) >= maxCodeLen {
+		s.codeTooLong = true
+		return
+	}
+	s.code = utf8.AppendRune(s.code, r)
+}
+
+// takeCode returns the sequence parsed so far and starts a new one. It reports false if the
+// sequence was longer than maxCodeLen.
+func (s *parseState) takeCode() (string, bool) {
+	code, ok := string(s.code), !s.codeTooLong
+	s.code, s.codeTooLong = s.code[:0], false
+	if cap(s.code) > 4096 {
+		s.code = nil // let a long one go
+	}
+	return code, ok
 }
 
 func (t *Terminal) parsePrinting(buf []byte, size int) {
@@ -259,32 +294,32 @@ func (t *Terminal) parsePrinting(buf []byte, size int) {
 
 func (t *Terminal) parseAPC(r rune) {
 	if r == 0 {
-		code := t.state.code
-		fyne.Do(func() {
-			t.handleAPC(code)
-		})
-		t.state.code = ""
+		if code, ok := t.state.takeCode(); ok {
+			fyne.Do(func() {
+				t.handleAPC(code)
+			})
+		}
 		t.state.apc = false
 	} else {
-		t.state.code += string(r)
+		t.state.addCode(r)
 	}
 }
 
 func (t *Terminal) parseOSC(r rune) {
 	if r == asciiBell || r == 0 {
-		code := t.state.code
-		fyne.Do(func() {
-			t.handleOSCTerm(code, oscTerminatorBell)
-		})
-		t.state.code = ""
+		if code, ok := t.state.takeCode(); ok {
+			fyne.Do(func() {
+				t.handleOSCTerm(code, oscTerminatorBell)
+			})
+		}
 		t.state.osc = false
 	} else {
-		t.state.code += string(r)
+		t.state.addCode(r)
 	}
 }
 
 func (t *Terminal) parseDCS(r rune) {
-	t.state.code += string(r) // terminated by ST, see parseEscState
+	t.state.addCode(r) // terminated by ST, see parseEscState
 }
 
 func (t *Terminal) handleOutputChar(r rune) {
@@ -339,13 +374,22 @@ func (t *Terminal) ringBell() {
 
 	go func() {
 		time.Sleep(time.Millisecond * 300)
-		t.bell = false
-		fyne.Do(t.Refresh)
+		fyne.Do(func() {
+			t.bell = false
+			t.Refresh()
+		})
 	}()
 }
 
 func (t *Terminal) scrollUp() {
+	if t.scrollTop < 0 || t.scrollBottom < t.scrollTop {
+		return
+	}
+	// rows are only missing while the screen is not yet full, when there is no scrollback offset
 	off := t.rowOffset()
+	for len(t.content.Rows) <= off+t.scrollBottom {
+		t.content.Rows = append(t.content.Rows, widget.TextGridRow{})
+	}
 	for i := t.scrollBottom; i > t.scrollTop; i-- {
 		t.content.Rows[off+i] = t.content.Row(off + i - 1)
 	}
@@ -354,6 +398,9 @@ func (t *Terminal) scrollUp() {
 }
 
 func (t *Terminal) scrollDown() {
+	if t.scrollTop < 0 || t.scrollBottom < t.scrollTop {
+		return
+	}
 	off := t.rowOffset()
 	fullScreen := t.scrollTop == 0 && t.scrollBottom >= int(t.config.Rows)-1
 
@@ -406,6 +453,9 @@ func handleOutputLineFeed(t *Terminal) {
 
 func handleOutputTab(t *Terminal) {
 	end := t.cursorCol - t.cursorCol%tabWidth + tabWidth
+	if cols := int(t.config.Columns); end > cols-1 {
+		end = cols - 1
+	}
 	for t.cursorCol < end {
 		t.handleOutputChar(' ')
 	}
