@@ -2,8 +2,8 @@
 Icon = "data/Icon.png"
 Name = "FyneTerm"
 ID = "io.fyne.terminal"
-Version = "0.1.0"
-Build = 4
+Version = "0.1.1"
+Build = 6
 
 [Source]
 Repo = "https://github.com/fyne-io/terminal"
