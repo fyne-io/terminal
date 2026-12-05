@@ -402,7 +402,8 @@ func (t *Terminal) scrollDown() {
 		return
 	}
 	off := t.rowOffset()
-	fullScreen := t.scrollTop == 0 && t.scrollBottom >= int(t.config.Rows)-1
+	// the alternate screen keeps no history, so it always scrolls in place
+	fullScreen := !t.altBufferActive && t.scrollTop == 0 && t.scrollBottom >= int(t.config.Rows)-1
 
 	if fullScreen {
 		// Append a new row, keeping old rows as scrollback

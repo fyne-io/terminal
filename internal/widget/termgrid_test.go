@@ -30,3 +30,19 @@ func TestTermGrid_OnScrolled(t *testing.T) {
 	assert.Zero(t, scrolled[1].Y)
 	assert.Zero(t, grid.ScrollOffset())
 }
+
+func TestTermGrid_ScrollBy(t *testing.T) {
+	grid := NewTermGrid()
+	grid.SetText("1\n2\n3\n4\n5\n6\n7\n8\n9\n10")
+	w := test.NewTempWindow(t, grid)
+	w.Resize(fyne.NewSize(100, 40))
+	grid.ScrollToBottom()
+	bottom := grid.ScrollOffset().Y
+	assert.Greater(t, bottom, float32(0))
+
+	grid.ScrollBy(&fyne.ScrollEvent{Scrolled: fyne.NewDelta(0, 10)})
+	assert.Equal(t, bottom-10, grid.ScrollOffset().Y)
+
+	grid.ScrollBy(&fyne.ScrollEvent{Scrolled: fyne.NewDelta(0, -10)})
+	assert.Equal(t, bottom, grid.ScrollOffset().Y)
+}

@@ -6,17 +6,44 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 	widget2 "github.com/fyne-io/terminal/internal/widget"
 )
 
 const cursorWidth = 2
 
-type render struct {
+// wheelArea is an invisible layer over the grid that receives the mouse wheel events.
+// The grid's own scroll container would otherwise take them all, but an application that
+// tracks the mouse or runs full screen needs to get them instead of the scrollback.
+type wheelArea struct {
+	widget.BaseWidget
 	term *Terminal
+}
+
+func newWheelArea(term *Terminal) *wheelArea {
+	w := &wheelArea{term: term}
+	w.ExtendBaseWidget(w)
+	return w
+}
+
+// CreateRenderer is a private method to Fyne which links this widget to its renderer
+func (w *wheelArea) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
+
+// Scrolled passes the wheel event to the terminal to decide who should get it.
+func (w *wheelArea) Scrolled(ev *fyne.ScrollEvent) {
+	w.term.scrolled(ev)
+}
+
+type render struct {
+	term  *Terminal
+	wheel *wheelArea
 }
 
 func (r *render) Layout(s fyne.Size) {
 	r.term.content.Resize(s)
+	r.wheel.Resize(s)
 }
 
 func (r *render) MinSize() fyne.Size {
@@ -37,7 +64,7 @@ func (r *render) BackgroundColor() color.Color {
 }
 
 func (r *render) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.term.content, r.term.cursor}
+	return []fyne.CanvasObject{r.term.content, r.term.cursor, r.wheel}
 }
 
 func (r *render) Destroy() {
@@ -83,7 +110,7 @@ func (t *Terminal) CreateRenderer() fyne.WidgetRenderer {
 		t.cursor.Resize(fyne.NewSize(cursorWidth, t.guessCellSize().Height))
 	}
 
-	r := &render{term: t}
+	r := &render{term: t, wheel: newWheelArea(t)}
 	t.cursorMoved = r.moveCursor
 	t.content.OnScrolled = func(fyne.Position) {
 		// keep the cursor over its cell as the rows move beneath it

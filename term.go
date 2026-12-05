@@ -78,6 +78,8 @@ type Terminal struct {
 	scrollbackMax int
 
 	onMouseDown, onMouseUp func(int, fyne.KeyModifier, fyne.Position)
+	sgrMouse               bool    // report the mouse in the SGR form (?1006)
+	wheelRemainder         float32 // wheel travel not yet reported, less than a row
 	g0Charset              charSet
 	g1Charset              charSet
 	useG1CharSet           bool

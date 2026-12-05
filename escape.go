@@ -391,8 +391,10 @@ func escapeRequestMode(t *Terminal, msg string) {
 			set(!t.disableAutoWrap)
 		case "9":
 			set(t.onMouseDown != nil)
-		case "1000":
+		case "1000", "1002", "1003":
 			set(t.onMouseDown != nil)
+		case "1006":
+			set(t.sgrMouse)
 		case "25":
 			set(!t.cursorHidden)
 		case "47", "1049":
@@ -576,7 +578,8 @@ func escapePrivateMode(t *Terminal, msg string, enable bool) {
 				t.onMouseDown = nil
 				t.onMouseUp = nil
 			}
-		case "1000":
+		case "1000", "1002", "1003":
+			// button events (1002) and all motion (1003) are reported as plain clicks
 			if enable {
 				t.onMouseDown = t.handleMouseDownV200
 				t.onMouseUp = t.handleMouseUpV200
@@ -584,6 +587,8 @@ func escapePrivateMode(t *Terminal, msg string, enable bool) {
 				t.onMouseDown = nil
 				t.onMouseUp = nil
 			}
+		case "1006":
+			t.sgrMouse = enable
 		case "1049":
 			t.bufferMode = enable
 			if enable {
@@ -716,7 +721,8 @@ func escapeScrollUp(t *Terminal, msg string) {
 	t.moveCursor(newCursorRow, t.cursorCol)
 
 	off := t.rowOffset()
-	fullScreen := t.scrollTop == 0 && t.scrollBottom >= int(t.config.Rows)-1
+	// the alternate screen keeps no history, so it always scrolls in place
+	fullScreen := !t.altBufferActive && t.scrollTop == 0 && t.scrollBottom >= int(t.config.Rows)-1
 	if fullScreen {
 		// Append new rows, keeping old rows as scrollback
 		for i := 0; i < lines; i++ {

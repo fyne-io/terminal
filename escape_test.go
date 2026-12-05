@@ -686,3 +686,26 @@ func TestRestoreCursor_AfterResize(t *testing.T) {
 	assert.Equal(t, 4, term.cursorRow)
 	assert.Equal(t, 4, term.cursorCol)
 }
+
+func TestAltBuffer_NoScrollback(t *testing.T) {
+	term := New()
+	term.config.Columns = 20
+	term.config.Rows = 3
+	term.scrollBottom = int(term.config.Rows) - 1
+	term.Refresh()
+	term.handleOutput([]byte("one\r\ntwo\r\nthree\r\nfour"))
+	assert.Equal(t, "two\nthree\nfour", term.Text())
+	before := len(term.content.Rows)
+
+	// a full screen application scrolls many times more than the screen holds
+	term.handleOutput([]byte("\x1b[?1049h"))
+	for i := 0; i < 10; i++ {
+		term.handleOutput([]byte("alt\r\n"))
+	}
+	term.handleOutput([]byte("\x1b[5S"))
+	assert.Equal(t, before, len(term.content.Rows), "the alternate screen must not add to the scrollback")
+
+	term.handleOutput([]byte("\x1b[?1049l"))
+	assert.Equal(t, "two\nthree\nfour", term.Text())
+	assert.Equal(t, "one", term.content.RowText(0))
+}

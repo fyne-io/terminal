@@ -65,6 +65,16 @@ func (t *TermGrid) ScrollToBottom() {
 	t.TextGrid.ScrollToBottom()
 }
 
+// ScrollBy moves the rows by the wheel delta in ev, just as the grid's scroll container would do itself.
+// It is used when something above the grid has taken the wheel event to decide who should get it.
+func (t *TermGrid) ScrollBy(ev *fyne.ScrollEvent) {
+	if t.scroll == nil {
+		return
+	}
+
+	t.scroll.Scrolled(ev)
+}
+
 // hookScroll wraps the scroll listener that TextGrid uses to recycle its rows so that we are told about scrolling too.
 func (t *TermGrid) hookScroll() {
 	// TextGrid installs its listener when the content is first rendered, so make sure that has happened

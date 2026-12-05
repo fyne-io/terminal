@@ -1,13 +1,14 @@
 package terminal
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
-	_ "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -167,4 +168,31 @@ func TestTerminal_SanitizePosition(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTerminal_WheelReachesApplication(t *testing.T) {
+	term := New()
+	buf := &bytes.Buffer{}
+	term.in = NopCloser(buf)
+	w := test.NewTempWindow(t, term)
+	w.Resize(fyne.NewSize(200, 60))
+	term.Resize(fyne.NewSize(200, 60))
+	for i := 0; i < 20; i++ {
+		term.handleOutput([]byte("line\r\n"))
+	}
+	row := term.guessCellSize().Height
+
+	// with nobody tracking the mouse the wheel moves through the scrollback
+	term.content.ScrollToBottom()
+	bottom := term.content.ScrollOffset().Y
+	assert.Greater(t, bottom, float32(0))
+	test.Scroll(w.Canvas(), fyne.NewPos(10, 10), 0, row)
+	assert.Equal(t, bottom-row, term.content.ScrollOffset().Y)
+	assert.Empty(t, buf.String())
+
+	// an application tracking the mouse gets the wheel instead
+	term.handleOutput([]byte("\x1b[?1000h\x1b[?1006h"))
+	test.Scroll(w.Canvas(), fyne.NewPos(10, 10), 0, -row)
+	assert.Equal(t, "\x1b[<65;1;1M", buf.String())
+	assert.Equal(t, bottom-row, term.content.ScrollOffset().Y)
 }
