@@ -3,9 +3,11 @@ package main
 import (
 	"embed"
 	"flag"
+	"fmt"
 	"image/color"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 
@@ -39,16 +41,48 @@ func guessCellSize(th *termTheme) fyne.Size {
 	return fyne.NewSize(float32(math.Round(float64(min.Width*scale))), float32(math.Round(float64(min.Height*scale))))
 }
 
+// splitCommand separates "-e program [args...]" from the end of the command line arguments.
+// Everything after -e is the program to run in place of the shell and its arguments, untouched,
+// which is how x-terminal-emulator and xterm behave.
+func splitCommand(args []string) (rest, command []string) {
+	for i, arg := range args {
+		switch arg {
+		case "--": // only directories follow
+			return args, nil
+		case "-e":
+			return args[:i], args[i+1:]
+		}
+	}
+	return args, nil
+}
+
 func main() {
 	var debug bool
 	flag.BoolVar(&debug, "debug", false, "Show terminal debug messages")
-	flag.Parse()
+	flag.Usage = func() {
+		out := flag.CommandLine.Output()
+		_, _ = fmt.Fprintf(out, "Usage: %s [options] [directory] [-e program [args...]]\n", os.Args[0])
+		flag.PrintDefaults()
+		_, _ = fmt.Fprintln(out, "  -e program [args...]\n    \tRun a program instead of the shell, must be the last option")
+	}
+	args, command := splitCommand(os.Args[1:])
+	_ = flag.CommandLine.Parse(args) // exits on error
+	if command != nil {
+		if len(command) == 0 {
+			fmt.Fprintln(os.Stderr, "-e needs a program to run")
+			os.Exit(2)
+		}
+		if _, err := exec.LookPath(command[0]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(127)
+		}
+	}
 
 	_ = lang.AddTranslationsFS(translations, "translation")
 
 	a := app.New()
 	a.SetIcon(data.Icon)
-	w := newTerminalWindow(a, debug)
+	w, _, _ := buildTerminalWindow(a, debug, true, command)
 	w.ShowAndRun()
 }
 
@@ -64,14 +98,15 @@ func findTerminal(item *container.TabItem) *terminal.Terminal {
 }
 
 func newTerminalWindow(a fyne.App, debug bool) fyne.Window {
-	w, _, _ := buildTerminalWindow(a, debug, true)
+	w, _, _ := buildTerminalWindow(a, debug, true, nil)
 	return w
 }
 
 // buildTerminalWindow constructs the terminal window and returns the window,
 // its DocTabs and the updateView callback so the tab/resize behaviour can be
 // exercised from tests.
-func buildTerminalWindow(a fyne.App, debug, runShell bool) (fyne.Window, *container.DocTabs, func(bool)) {
+// If command is set the first tab runs it in place of the shell.
+func buildTerminalWindow(a fyne.App, debug, runShell bool, command []string) (fyne.Window, *container.DocTabs, func(bool)) {
 	w := a.NewWindow(termTitle())
 	w.SetPadded(false)
 	th := newTermTheme()
@@ -99,10 +134,10 @@ func buildTerminalWindow(a fyne.App, debug, runShell bool) (fyne.Window, *contai
 		wrapper.Refresh()
 	}
 
-	firstTab := newTab(tabs, dirs, updateView, debug, th, w, a, runShell)
+	firstTab := newTab(tabs, dirs, updateView, debug, th, w, a, runShell, command)
 	tabs.Append(firstTab)
 	tabs.CreateTab = func() *container.TabItem {
-		tab := newTab(tabs, dirs, updateView, debug, th, w, a, true)
+		tab := newTab(tabs, dirs, updateView, debug, th, w, a, true, nil)
 		w.Canvas().Focus(findTerminal(tab))
 		return tab
 	}
@@ -151,7 +186,7 @@ func currentDir(tabs *container.DocTabs, dirs map[*container.TabItem]string) str
 	return pwd
 }
 
-func newTab(tabs *container.DocTabs, dirs map[*container.TabItem]string, refresh func(bool), debug bool, th *termTheme, w fyne.Window, a fyne.App, runShell bool) *container.TabItem {
+func newTab(tabs *container.DocTabs, dirs map[*container.TabItem]string, refresh func(bool), debug bool, th *termTheme, w fyne.Window, a fyne.App, runShell bool, command []string) *container.TabItem {
 	bg := canvas.NewRectangle(theme.Color(theme.ColorNameBackground))
 	img := canvas.NewImageFromResource(data.FyneLogo)
 	img.FillMode = canvas.ImageFillContain
@@ -194,8 +229,8 @@ func newTab(tabs *container.DocTabs, dirs map[*container.TabItem]string, refresh
 	if startDir != "" {
 		t.SetStartDir(startDir)
 		setDir(startDir)
-	} else if len(os.Args) >= 2 {
-		s, err := filepath.Abs(os.Args[1])
+	} else if flag.NArg() >= 1 {
+		s, err := filepath.Abs(flag.Arg(0))
 		if err == nil {
 			startDir = s
 			t.SetStartDir(s)
@@ -205,6 +240,10 @@ func newTab(tabs *container.DocTabs, dirs map[*container.TabItem]string, refresh
 		wd, err := os.Getwd()
 		if err == nil {
 			setDir(wd)
+			if len(command) > 0 { // a program runs where we were started, as with other terminals
+				startDir = wd
+				t.SetStartDir(wd)
+			}
 		}
 	}
 
@@ -263,7 +302,7 @@ func newTab(tabs *container.DocTabs, dirs map[*container.TabItem]string, refresh
 
 	// New tab shortcut
 	newTabShortcut := func(_ fyne.Shortcut) {
-		item := newTab(tabs, dirs, refresh, debug, th, w, a, true)
+		item := newTab(tabs, dirs, refresh, debug, th, w, a, true, nil)
 		tabs.Append(item)
 		tabs.Select(item)
 		refresh(true)
@@ -293,7 +332,12 @@ func newTab(tabs *container.DocTabs, dirs map[*container.TabItem]string, refresh
 
 	if runShell {
 		go func() {
-			err := t.RunLocalShell()
+			var err error
+			if len(command) > 0 {
+				err = t.RunLocalCommand(command[0], command[1:]...)
+			} else {
+				err = t.RunLocalShell()
+			}
 			if err != nil {
 				fyne.LogError("Failure in terminal", err)
 			}

@@ -38,15 +38,19 @@ func (t *Terminal) hangup() {
 }
 
 func (t *Terminal) startPTY() (io.WriteCloser, io.Reader, io.Closer, error) {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "bash"
+	command := t.command
+	if len(command) == 0 {
+		shell := os.Getenv("SHELL")
+		if shell == "" {
+			shell = "bash"
+		}
+		command = []string{shell}
 	}
 
 	env := os.Environ()
 	env = append(env, "TERM=xterm-256color")
 	env = append(env, "COLORTERM=truecolor")
-	c := exec.Command(shell)
+	c := exec.Command(command[0], command[1:]...)
 	c.Dir = t.startingDir()
 	c.Env = env
 	t.cmd = c

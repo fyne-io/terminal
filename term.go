@@ -53,6 +53,7 @@ type Terminal struct {
 	listenerLock sync.Mutex
 	listeners    []chan Config
 	startDir     string
+	command      []string // run in place of the shell, if set
 
 	pty io.Closer
 	in  io.WriteCloser
@@ -516,6 +517,14 @@ func (t *Terminal) RunLocalShell() error {
 	t.run()
 
 	return t.close()
+}
+
+// RunLocalCommand starts the terminal by running the named program, instead of a shell, and
+// starting to process the input/output. The arguments are passed to the program as they are,
+// no shell is involved. It returns once the program has exited.
+func (t *Terminal) RunLocalCommand(name string, args ...string) error {
+	t.command = append([]string{name}, args...)
+	return t.RunLocalShell()
 }
 
 // RunWithConnection starts the terminal by connecting to an external resource like an SSH connection.

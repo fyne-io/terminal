@@ -2,8 +2,8 @@
 Icon = "data/Icon.png"
 Name = "FyneTerm"
 ID = "io.fyne.terminal"
-Version = "0.1.1"
-Build = 6
+Version = "0.1.2"
+Build = 7
 
 [Source]
 Repo = "https://github.com/fyne-io/terminal"
@@ -13,7 +13,7 @@ Dir = "cmd/fyneterm"
 MimeTypes = "inode/directory"
 
 [LinuxAndBSD]
-Categories = ["System"]
+Categories = ["System", "TerminalEmulator"]
 
 [Migrations]
 fyneDo = true

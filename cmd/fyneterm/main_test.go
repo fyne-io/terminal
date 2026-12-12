@@ -18,12 +18,12 @@ func TestTabResize(t *testing.T) {
 	a := test.NewApp()
 	defer test.NewApp() // reset the global app after the test
 
-	w, tabs, updateView := buildTerminalWindow(a, false, false)
+	w, tabs, updateView := buildTerminalWindow(a, false, false, nil)
 	th := newTermTheme()
 	dirs := make(map[*container.TabItem]string)
 
 	addTab := func() {
-		item := newTab(tabs, dirs, updateView, false, th, w, a, false)
+		item := newTab(tabs, dirs, updateView, false, th, w, a, false, nil)
 		tabs.Append(item)
 		tabs.Select(item)
 		updateView(true)
@@ -65,19 +65,19 @@ func TestTabStartDir(t *testing.T) {
 	a := test.NewApp()
 	defer test.NewApp() // reset the global app after the test
 
-	w, tabs, updateView := buildTerminalWindow(a, false, false)
+	w, tabs, updateView := buildTerminalWindow(a, false, false, nil)
 	th := newTermTheme()
 	dirs := make(map[*container.TabItem]string)
 
 	dir := t.TempDir()
 	dirs[tabs.Selected()] = dir
-	item := newTab(tabs, dirs, updateView, false, th, w, a, false)
+	item := newTab(tabs, dirs, updateView, false, th, w, a, false, nil)
 	assert.Equal(t, dir, dirs[item])
 	assert.Equal(t, dir, currentDir(tabs, dirs))
 
 	missing := filepath.Join(dir, "missing")
 	dirs[tabs.Selected()] = missing
-	item = newTab(tabs, dirs, updateView, false, th, w, a, false)
+	item = newTab(tabs, dirs, updateView, false, th, w, a, false, nil)
 	assert.NotEqual(t, missing, dirs[item])
 	assert.Equal(t, "", currentDir(tabs, dirs))
 
@@ -93,12 +93,12 @@ func TestTabClose(t *testing.T) {
 	a := test.NewApp()
 	defer test.NewApp() // reset the global app after the test
 
-	w, tabs, updateView := buildTerminalWindow(a, false, false)
+	w, tabs, updateView := buildTerminalWindow(a, false, false, nil)
 	th := newTermTheme()
 	dirs := make(map[*container.TabItem]string)
 	single := w.Canvas().Size().Height
 
-	item := newTab(tabs, dirs, updateView, false, th, w, a, false)
+	item := newTab(tabs, dirs, updateView, false, th, w, a, false, nil)
 	item.Text = "Closing"
 	tabs.Append(item)
 	tabs.Select(item)
@@ -114,4 +114,21 @@ func TestTabClose(t *testing.T) {
 	assert.Equal(t, single, w.Canvas().Size().Height)
 	assert.Equal(t, termTitle(), w.Title())
 	assert.Equal(t, findTerminal(tabs.Items[0]), w.Canvas().Focused())
+}
+
+func TestSplitCommand(t *testing.T) {
+	for _, tt := range []struct {
+		args, rest, command []string
+	}{
+		{nil, nil, nil},
+		{[]string{"-debug", "dir"}, []string{"-debug", "dir"}, nil},
+		{[]string{"-e", "top"}, []string{}, []string{"top"}},
+		{[]string{"-debug", "-e", "sh", "-e", "--", "x"}, []string{"-debug"}, []string{"sh", "-e", "--", "x"}},
+		{[]string{"-e"}, []string{}, []string{}},
+		{[]string{"--", "-e"}, []string{"--", "-e"}, nil},
+	} {
+		rest, command := splitCommand(tt.args)
+		assert.Equal(t, tt.rest, rest, tt.args)
+		assert.Equal(t, tt.command, command, tt.args)
+	}
 }

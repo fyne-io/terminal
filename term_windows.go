@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 
 	"github.com/ActiveState/termtest/conpty"
@@ -27,9 +28,22 @@ func (t *Terminal) startPTY() (io.WriteCloser, io.Reader, io.Closer, error) {
 		return nil, nil, nil, err
 	}
 
+	path := "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+	argv := []string{}
+	if len(t.command) > 0 {
+		path, err = exec.LookPath(t.command[0])
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if path, err = filepath.Abs(path); err != nil { // Spawn resolves a relative path against Dir
+			return nil, nil, nil, err
+		}
+		argv = t.command
+	}
+
 	pid, _, err := cpty.Spawn(
-		"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-		[]string{},
+		path,
+		argv,
 		&syscall.ProcAttr{
 			Env: os.Environ(),
 			Dir: t.startingDir(),
