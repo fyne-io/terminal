@@ -632,16 +632,18 @@ func escapePrivateModeOn(t *Terminal, msg string) {
 }
 
 func escapeMoveCursor(t *Terminal, msg string) {
-	if !strings.Contains(msg, ";") {
-		t.moveCursor(0, 0)
-		return
-	}
-
+	// both parameters are optional and default to 1, so "5H" is row 5, column 1
 	parts := strings.Split(msg, ";")
 	row, _ := strconv.Atoi(parts[0])
+	if row < 1 {
+		row = 1
+	}
 	col := 1
-	if len(parts) == 2 {
+	if len(parts) >= 2 {
 		col, _ = strconv.Atoi(parts[1])
+		if col < 1 {
+			col = 1
+		}
 	}
 
 	t.moveCursor(row-1, col-1)

@@ -62,7 +62,7 @@ func (t *Terminal) handleColorEscape(message string) {
 	for i := 0; i < len(modes); i++ {
 		mode := modes[i]
 		if mode == "" {
-			continue
+			mode = "0" // an omitted parameter is a reset, as in "\x1b[;1m"
 		}
 
 		if (mode == "38" || mode == "48") && i+1 < len(modes) {

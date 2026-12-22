@@ -709,3 +709,21 @@ func TestAltBuffer_NoScrollback(t *testing.T) {
 	assert.Equal(t, "two\nthree\nfour", term.Text())
 	assert.Equal(t, "one", term.content.RowText(0))
 }
+
+func TestMoveCursor_OptionalParameters(t *testing.T) {
+	term := New()
+	term.Resize(fyne.NewSize(200, 200))
+
+	for code, want := range map[string][2]int{
+		"\x1b[H":    {0, 0},
+		"\x1b[3H":   {2, 0}, // column is optional
+		"\x1b[3;H":  {2, 0},
+		"\x1b[;4H":  {0, 3}, // as is the row
+		"\x1b[3;4H": {2, 3},
+		"\x1b[3f":   {2, 0},
+		"\x1b[0;0H": {0, 0},
+	} {
+		term.handleOutput([]byte("\x1b[2;2H" + code))
+		assert.Equal(t, want, [2]int{term.cursorRow, term.cursorCol}, "%q", code)
+	}
+}

@@ -852,3 +852,17 @@ func TestHandleOutput_BufferCutoff(t *testing.T) {
 	}
 	assert.Equal(t, tg.Rows, term.content.Rows)
 }
+
+func TestHandleOutput_ResetCombinedWithOtherModes(t *testing.T) {
+	term := New()
+	term.Resize(fyne.NewSize(200, 200))
+
+	// the reset must apply when it is followed by other modes, however it is written
+	for _, reset := range []string{"0;1", ";1", "00;1"} {
+		term.handleOutput([]byte("\x1b[4;31;42m\x1b[" + reset + "m"))
+		assert.True(t, term.bold, "%q", reset)
+		assert.False(t, term.underline, "%q", reset)
+		assert.Nil(t, term.currentFG, "%q", reset)
+		assert.Nil(t, term.currentBG, "%q", reset)
+	}
+}
