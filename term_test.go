@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,6 +95,74 @@ func TestTerminal_Resize_Narrower(t *testing.T) {
 		}
 		assert.LessOrEqual(t, len(row.Cells), 5)
 	}
+}
+
+func TestTerminal_Resize_KeepsCursorLine(t *testing.T) {
+	for name, rows := range map[string]float32{"taller": 8, "shorter": 3} {
+		t.Run(name, func(t *testing.T) {
+			term := New()
+			cell := term.guessCellSize()
+			term.Resize(fyne.NewSize(10*cell.Width, 5*cell.Height))
+			term.handleOutput([]byte(numberedLines(10)))
+
+			term.Resize(fyne.NewSize(10*cell.Width, rows*cell.Height))
+			term.handleOutput([]byte("X"))
+			lines := strings.Split(term.Text(), "\n")
+			assert.Equal(t, "L10X", lines[len(lines)-1])
+		})
+	}
+}
+
+func TestTerminal_Resize_AltBuffer(t *testing.T) {
+	for name, rows := range map[string]float32{"taller": 8, "shorter": 3} {
+		t.Run(name, func(t *testing.T) {
+			term := New()
+			cell := term.guessCellSize()
+			term.Resize(fyne.NewSize(10*cell.Width, 5*cell.Height))
+			term.handleOutput([]byte(numberedLines(10) + "\x1b[?1049h"))
+
+			term.Resize(fyne.NewSize(10*cell.Width, rows*cell.Height))
+			term.handleOutput([]byte("\x1b[?1049lX"))
+			lines := strings.Split(term.Text(), "\n")
+			assert.Equal(t, "L10X", lines[len(lines)-1])
+		})
+	}
+}
+
+func TestTerminal_RunWithConnection_WaitsForRefresh(t *testing.T) {
+	term := New()
+	term.Resize(fyne.NewSize(100, 100))
+
+	app := fyne.CurrentApp()
+	driver := &queueDriver{Driver: app.Driver()}
+	fyne.SetCurrentApp(&queueApp{App: app, driver: driver})
+	defer fyne.SetCurrentApp(app)
+
+	_ = term.RunWithConnection(NopCloser(io.Discard), strings.NewReader("hello"))
+	assert.Empty(t, driver.queue)
+}
+
+type queueDriver struct {
+	fyne.Driver
+	queue []func()
+}
+
+func (d *queueDriver) DoFromGoroutine(f func(), wait bool) {
+	d.queue = append(d.queue, f)
+	for wait && len(d.queue) > 0 {
+		next := d.queue[0]
+		d.queue = d.queue[1:]
+		next()
+	}
+}
+
+type queueApp struct {
+	fyne.App
+	driver fyne.Driver
+}
+
+func (a *queueApp) Driver() fyne.Driver {
+	return a.driver
 }
 
 func TestTerminal_AddListener(t *testing.T) {

@@ -401,6 +401,7 @@ func (t *Terminal) scrollDown() {
 	if t.scrollTop < 0 || t.scrollBottom < t.scrollTop {
 		return
 	}
+	t.fillScreen()
 	off := t.rowOffset()
 	// the alternate screen keeps no history, so it always scrolls in place
 	fullScreen := !t.altBufferActive && t.scrollTop == 0 && t.scrollBottom >= int(t.config.Rows)-1
