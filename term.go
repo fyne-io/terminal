@@ -72,7 +72,7 @@ type Terminal struct {
 
 	// Alternate screen buffer (used by curses/fullscreen apps via ?1049h/?47h)
 	altSavedGrid    []widget.TextGridRow // saved main screen rows
-	altSavedRow     int                  // saved cursor row
+	altSavedRow     int                  // saved cursor row, including scrollback
 	altSavedCol     int                  // saved cursor col
 	altBufferActive bool                 // true when alternate buffer is in use
 
@@ -268,7 +268,9 @@ func (t *Terminal) Resize(s fyne.Size) {
 	t.BaseWidget.Resize(s)
 
 	oldRows := int(t.config.Rows)
+	cursorLine := t.rowOffset() + t.cursorRow
 	t.config.Columns, t.config.Rows = cols, rows
+	t.cursorRow = max(min(cursorLine-t.rowOffset(), int(rows)-1), 0)
 	if t.scrollBottom == 0 || t.scrollBottom == oldRows-1 {
 		t.scrollBottom = int(t.config.Rows) - 1
 	}
@@ -489,7 +491,7 @@ func (t *Terminal) run() {
 		leftOver = t.handleOutput(fullBuf[:num])
 		if len(leftOver) == 0 || time.Since(t.lastRefresh) > maxRefreshInterval {
 			t.lastRefresh = time.Now()
-			fyne.Do(func() {
+			fyne.DoAndWait(func() {
 				t.content.ScrollToBottom()
 				t.Refresh()
 			})
@@ -635,6 +637,12 @@ func (t *Terminal) rowOffset() int {
 		return 0
 	}
 	return off
+}
+
+func (t *Terminal) fillScreen() {
+	for len(t.content.Rows) < int(t.config.Rows) {
+		t.content.Rows = append(t.content.Rows, widget.TextGridRow{})
+	}
 }
 
 // trimScrollback removes excess scrollback rows beyond the configured maximum.
